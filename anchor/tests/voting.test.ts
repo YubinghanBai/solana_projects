@@ -220,109 +220,254 @@ describe('Voting (integration)', () => {
     ).rejects.toThrow();
   });
 
-  // ==================== Test: Multiple votes from same voter (negative) ====================
-it('vote twice from same voter -> fails with AlreadyVoted or ConstraintInit', async () => {
-  const pollId = new anchor.BN(99001);
-  const now = Math.floor(Date.now() / 1000);
-  const start = new anchor.BN(now - 100);
-  const end = new anchor.BN(now + 10000);
+    // ==================== Test: Multiple votes from same voter (negative) ====================
+  it('vote twice from same voter -> fails with AlreadyVoted or ConstraintInit', async () => {
+    const pollId = new anchor.BN(99001);
+    const now = Math.floor(Date.now() / 1000);
+    const start = new anchor.BN(now - 100);
+    const end = new anchor.BN(now + 10000);
 
-  // Create poll and candidate
-  await votingProgram.methods
-    .initializePoll(pollId, start, end, 'Duplicate Vote Test', 'desc')
-    .rpc();
+    // Create poll and candidate
+    await votingProgram.methods
+      .initializePoll(pollId, start, end, 'Duplicate Vote Test', 'desc')
+      .rpc();
 
-  const candidateName = 'Alice';
-  await votingProgram.methods
-    .initializeCandidate(pollId, candidateName)
-    .rpc();
-
-  // First vote - should succeed
-  await votingProgram.methods
-    .vote(pollId, candidateName)
-    .rpc();
-
-  // Verify first vote recorded
-  const candidatePda = getCandidatePDA(pollId, candidateName);
-  const candidate1 = await votingProgram.account.candidateAccount.fetch(candidatePda);
-  expect(candidate1.candidateVotes.toNumber()).toEqual(1);
-
-  // Second vote from same voter - should fail (VoterRecord already exists)
-  await expect(
-    votingProgram.methods
-      .vote(pollId, candidateName)
-      .rpc()
-  ).rejects.toThrow();
-
-  // Verify vote count didn't increase
-  const candidate2 = await votingProgram.account.candidateAccount.fetch(candidatePda);
-  expect(candidate2.candidateVotes.toNumber()).toEqual(1);
-});
-
-// ==================== Test: Multiple voters voting ====================
-it('multiple voters can vote independently without blocking each other', async () => {
-  const pollId = new anchor.BN(99002);
-  const now = Math.floor(Date.now() / 1000);
-  const start = new anchor.BN(now - 100);
-  const end = new anchor.BN(now + 10000);
-
-  // Create poll and multiple candidates
-  await votingProgram.methods
-    .initializePoll(pollId, start, end, 'Multi-Voter Poll', 'desc')
-    .rpc();
-
-  const candidates = ['Alice', 'Bob', 'Carol'];
-  for (const candidateName of candidates) {
+    const candidateName = 'Alice';
     await votingProgram.methods
       .initializeCandidate(pollId, candidateName)
       .rpc();
-  }
 
-  // Simulate multiple voters (in real scenario, these would be different keypairs)
-  // Here we just vote for different candidates from the same signer to show concept
-  for (const candidateName of candidates) {
-    try {
-      await votingProgram.methods
+    // First vote - should succeed
+    await votingProgram.methods
+      .vote(pollId, candidateName)
+      .rpc();
+
+    // Verify first vote recorded
+    const candidatePda = getCandidatePDA(pollId, candidateName);
+    const candidate1 = await votingProgram.account.candidateAccount.fetch(candidatePda);
+    expect(candidate1.candidateVotes.toNumber()).toEqual(1);
+
+    // Second vote from same voter - should fail (VoterRecord already exists)
+    await expect(
+      votingProgram.methods
         .vote(pollId, candidateName)
+        .rpc()
+    ).rejects.toThrow();
+
+    // Verify vote count didn't increase
+    const candidate2 = await votingProgram.account.candidateAccount.fetch(candidatePda);
+    expect(candidate2.candidateVotes.toNumber()).toEqual(1);
+  });
+
+  // ==================== Test: Multiple voters voting ====================
+  it('multiple voters can vote independently without blocking each other', async () => {
+    const pollId = new anchor.BN(99002);
+    const now = Math.floor(Date.now() / 1000);
+    const start = new anchor.BN(now - 100);
+    const end = new anchor.BN(now + 10000);
+
+    // Create poll and multiple candidates
+    await votingProgram.methods
+      .initializePoll(pollId, start, end, 'Multi-Voter Poll', 'desc')
+      .rpc();
+
+    const candidates = ['Alice', 'Bob', 'Carol'];
+    for (const candidateName of candidates) {
+      await votingProgram.methods
+        .initializeCandidate(pollId, candidateName)
         .rpc();
-    } catch (err) {
-      const e = err as unknown;
-      // Normalize message/logs for common Anchor/solana allocation/init failures
-      const msg =
-        (e && typeof e === 'object' && 'message' in e && (e as any).message) || '';
-      const lower = String(msg).toLowerCase();
-
-      // Common substrings we expect when a VoterRecord PDA already exists or init fails:
-      // - "already exists"
-      // - "already in use" (Allocate: account ... already in use)
-      // - "constraint" (Anchor ConstraintInit/ConstraintHasOne etc.)
-      if (
-        lower.includes('already exists') ||
-        lower.includes('already in use') ||
-        lower.includes('constraint')
-      ) {
-        break; // VoterRecord already created by first vote (or init blocked)
-      }
-
-      // For deeper debugging you can inspect SendTransactionError logs if available
-      // e.g. if (typeof (err as any).getLogs === 'function') console.log((err as any).getLogs())
-
-      throw err;
     }
-  }
 
-  // Verify vote counts
-  // Note: Only first candidate should get a vote (Alice)
-  // because after first vote, VoterRecord exists and blocks subsequent votes
-  let totalVotes = 0;
-  for (const candidateName of candidates) {
+    // Simulate multiple voters (in real scenario, these would be different keypairs)
+    // Here we just vote for different candidates from the same signer to show concept
+    for (const candidateName of candidates) {
+      try {
+        await votingProgram.methods
+          .vote(pollId, candidateName)
+          .rpc();
+      } catch (err) {
+        const e = err as unknown;
+        // Normalize message/logs for common Anchor/solana allocation/init failures
+        const msg =
+          (e && typeof e === 'object' && 'message' in e && (e as any).message) || '';
+        const lower = String(msg).toLowerCase();
+
+        // Common substrings we expect when a VoterRecord PDA already exists or init fails:
+        // - "already exists"
+        // - "already in use" (Allocate: account ... already in use)
+        // - "constraint" (Anchor ConstraintInit/ConstraintHasOne etc.)
+        if (
+          lower.includes('already exists') ||
+          lower.includes('already in use') ||
+          lower.includes('constraint')
+        ) {
+          break; // VoterRecord already created by first vote (or init blocked)
+        }
+
+        // For deeper debugging you can inspect SendTransactionError logs if available
+        // e.g. if (typeof (err as any).getLogs === 'function') console.log((err as any).getLogs())
+
+        throw err;
+      }
+    }
+
+    // Verify vote counts
+    // Note: Only first candidate should get a vote (Alice)
+    // because after first vote, VoterRecord exists and blocks subsequent votes
+    let totalVotes = 0;
+    for (const candidateName of candidates) {
+      const candidatePda = getCandidatePDA(pollId, candidateName);
+      const candidate = await votingProgram.account.candidateAccount.fetch(candidatePda);
+      totalVotes += candidate.candidateVotes.toNumber();
+    }
+
+    expect(totalVotes).toEqual(1); // Only 1 vote recorded (from first vote)
+  });
+
+  // ==================== Test: Owner can create candidate ====================
+  it('owner can successfully create candidate', async () => {
+    const pollId = new anchor.BN(50001);
+    const pollName = 'Owner Test Poll';
+    const pollDesc = 'Testing owner permissions';
+    const startTime = new anchor.BN(0);
+    const endTime = new anchor.BN(9999999999);
+
+    // Owner (default signer) creates poll
+    await votingProgram.methods
+      .initializePoll(pollId, startTime, endTime, pollName, pollDesc)
+      .rpc();
+
+    const pollPda = getPollPDA(pollId);
+    const pollAccount = await votingProgram.account.pollAccount.fetch(pollPda);
+
+    // Verify owner is set to the default signer
+    expect(pollAccount.owner.toString()).toEqual(provider.wallet.publicKey.toString());
+
+    // Owner creates a candidate - should succeed
+    const candidateName = 'OwnerCandidate';
+    await votingProgram.methods
+      .initializeCandidate(pollId, candidateName)
+      .rpc();
+
     const candidatePda = getCandidatePDA(pollId, candidateName);
     const candidate = await votingProgram.account.candidateAccount.fetch(candidatePda);
-    totalVotes += candidate.candidateVotes.toNumber();
-  }
+    expect(candidate.candidateName).toEqual(candidateName);
+    expect(candidate.candidateVotes.toNumber()).toEqual(0);
+  });
 
-  expect(totalVotes).toEqual(1); // Only 1 vote recorded (from first vote)
-});
+  // ==================== Test: Non-owner cannot create candidate ====================
+  it('non-owner cannot create candidate (ConstraintHasOne violation)', async () => {
+    const pollId = new anchor.BN(50002);
+    const pollName = 'Non-Owner Test Poll';
+    const pollDesc = 'Testing non-owner rejection';
+    const startTime = new anchor.BN(0);
+    const endTime = new anchor.BN(9999999999);
 
-});
+    // Owner (default signer) creates poll
+    await votingProgram.methods
+      .initializePoll(pollId, startTime, endTime, pollName, pollDesc)
+      .rpc();
 
+    const pollPda = getPollPDA(pollId);
+    const pollAccount = await votingProgram.account.pollAccount.fetch(pollPda);
+    const realOwner = pollAccount.owner;
+
+    // Create a different keypair (imposter non-owner)
+    const nonOwner = anchor.web3.Keypair.generate();
+
+    // Non-owner tries to create candidate - should fail with ConstraintHasOne
+    const candidateName = 'NonOwnerCandidate';
+    await expect(
+      votingProgram.methods
+        .initializeCandidate(pollId, candidateName)
+        .accounts({
+          owner: nonOwner.publicKey, // Try to use wrong owner
+          pollAccount: pollPda,
+        })
+        .signers([nonOwner])
+        .rpc()
+    ).rejects.toThrow(); // Should fail due to has_one constraint
+  });
+
+  // ==================== Test: Verify poll owner is correctly stored ====================
+  it('poll owner is correctly stored and persists', async () => {
+    const pollId = new anchor.BN(50003);
+    const startTime = new anchor.BN(0);
+    const endTime = new anchor.BN(1000);
+
+    const ownerBefore = provider.wallet.publicKey;
+
+    await votingProgram.methods
+      .initializePoll(pollId, startTime, endTime, 'Owner Store Test', 'desc')
+      .rpc();
+
+    const pollPda = getPollPDA(pollId);
+    const pollAccount = await votingProgram.account.pollAccount.fetch(pollPda);
+
+    // Verify owner matches signer
+    expect(pollAccount.owner.toString()).toEqual(ownerBefore.toString());
+  });
+
+  // ==================== Test: Close poll/candidate tests====================
+  it('close candidate then close poll-> owner reclaims lamports', async () => {
+    const pollId = new anchor.BN(70001);
+    const start = new anchor.BN(0);
+    const end = new anchor.BN(9999999999);
+    const candidateName = 'ToClose';
+
+    await votingProgram.methods.initializePoll(pollId, start, end, 'Close Test', 'desc').rpc();
+    await votingProgram.methods.initializeCandidate(pollId, candidateName).rpc();
+
+    const pollPda = getPollPDA(pollId);
+    const candidatePda = getCandidatePDA(pollId, candidateName);
+
+    //Trying to close poll directly should fail because candidate exists
+    await expect(votingProgram.methods.closePoll(pollId).rpc()).rejects.toThrow();
+
+    //Close candidate first 
+    await votingProgram.methods.closeCandidate(pollId, candidateName).rpc();
+    
+    //Now close poll should succeed
+    await votingProgram.methods.closePoll(pollId).rpc();
+    //poll fetch should now fail
+    await expect(votingProgram.account.pollAccount.fetch(pollPda)).rejects.toThrow();
+  });
+
+  
+  it('non owner cannot close candidate or poll -> fails', async () => {
+   const pollId = new anchor.BN(70002);
+    const start = new anchor.BN(0);
+    const end = new anchor.BN(9999999999);
+    const candidateName = 'ShouldFail';
+
+    await votingProgram.methods.initializePoll(pollId, start, end, 'Non-Owner Close Test', 'desc').rpc();
+    await votingProgram.methods.initializeCandidate(pollId, candidateName).rpc();
+
+    const pollPda = getPollPDA(pollId);
+    const candidatePda = getCandidatePDA(pollId, candidateName);
+
+
+    //Create an imposter non-owner keypair
+    const imposter=anchor.web3.Keypair.generate();
+
+  // Non-owner tries to close candidate
+  await expect(
+    votingProgram.methods
+      .closeCandidate(pollId, candidateName)
+      .accounts({ owner: imposter.publicKey, pollAccount: pollPda, candidateAccount: candidatePda })
+      .signers([imposter])
+      .rpc()
+  ).rejects.toThrow();
+
+  // Non-owner tries to close poll
+  await expect(
+    votingProgram.methods
+      .closePoll(pollId)
+      .accounts({ owner: imposter.publicKey, pollAccount: pollPda })
+      .signers([imposter])
+      .rpc()
+  ).rejects.toThrow();
+  })
+
+
+  });
